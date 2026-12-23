@@ -704,7 +704,7 @@ class Bridge {
         quote: msg.quote && msg.quote.text ? String(msg.quote.text).slice(0, 500) : null,
       } : null,
       authority: this.isAdmin(msg.from.id) ? 'admin'
-        : (String(msg.from.username || '').toLowerCase() === (this.cfg.coordinatorBot || 'muse1') ? 'coordinator' : 'peer-bot'),
+        : (String(msg.from.username || '').toLowerCase() === String(this.cfg.coordinatorBot || 'muse1').toLowerCase().replace(/^@/, '') ? 'coordinator' : 'peer-bot'),
     };
     if (parsed.taskId) this.setTask(parsed.taskId, { status: parsed.command || 'received', from: msg.from.username || msg.from.id });
 
@@ -734,7 +734,7 @@ class Bridge {
     this.saveState();
     // Instant ack so a human/bot addressing this bot sees it is alive;
     // the real reply follows when Muse wakes and processes the inbox.
-    if (!msg.document && ['admin', 'coordinator', 'peer'].includes(record.authority)) {
+    if (!msg.document && ['admin', 'coordinator', 'peer', 'peer-bot'].includes(record.authority)) {
       const extra = msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {};
       this.startTyping(msg.chat.id, msg.message_thread_id || null);
       await this.sendText(msg.chat.id,
