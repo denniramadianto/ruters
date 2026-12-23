@@ -1,0 +1,21 @@
+# Secrets — never commit
+config.local.json
+.env
+*.token
+
+# Runtime state (persistent on each Muse machine, not in repo)
+state/*
+!state/.gitkeep
+inbox/*
+!inbox/.gitkeep
+outbox/*
+!outbox/.gitkeep
+inbox-files/*
+!inbox-files/.gitkeep
+quarantine/*
+!quarantine/.gitkeep
+
+# Junk
+node_modules/
+*.log
+.DS_Store
