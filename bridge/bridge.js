@@ -80,6 +80,7 @@ function parseSubscriptionStatus(text) {
     if (/PM/i.test(m[4]) && hour < 12) hour += 12;
     if (/AM/i.test(m[4]) && hour === 12) hour = 0;
     out.weeklyReset = `${Number(m[2])} ${MONTHS_ID[m[1]] || m[1]} pukul ${String(hour).padStart(2, '0')}.${minute} ${m[5] || 'WIB'}`;
+    out.resetTz = m[5] || null;
   }
   m = s.match(/Additional tokens:\s*([\d.]+)% used(?:\s*\(([^)]+)\))?/i);
   if (m) {
@@ -677,6 +678,16 @@ class Bridge {
       } else {
         lines.push('Info token Muse: tidak terbaca saat ini.');
       }
+      // Account restrictions / video / region: Muse exposes no direct
+      // preflight API for these, so report real signals + per-bot config
+      // overrides (accountRegion, videoCreation) and label estimates.
+      const restricted = sub && sub.weeklyLeftPct != null && sub.weeklyLeftPct <= 0
+        && !(sub.extraLeftPct > 0);
+      lines.push(`Pembatasan akun: ${restricted ? 'TERBATAS — jatah mingguan habis, menunggu reset' : 'tidak ada pembatasan terdeteksi'}${sub && sub.plan ? ` • paket ${sub.plan}` : ''}`);
+      const video = this.cfg.videoCreation;
+      lines.push(`Video creation: ${video === true ? 'bisa (terverifikasi di akun ini)' : video === false ? 'tidak bisa di akun ini' : 'belum teruji di akun ini (tidak ada cek awal; ketahuan saat dicoba)'}`);
+      lines.push('Jatah video (estimasi): maks 6 klip per pesan; tidak ada kuota video terpisah yang terbaca, pemakaian mengurangi jatah token akun.');
+      lines.push(`Region akun: ${this.cfg.accountRegion || 'tidak terbaca dari sistem'}${sub && sub.resetTz ? ` • zona waktu akun ${sub.resetTz}` : ''}`);
       lines.push(`Tugas terakhir:\n${tasks}`);
       await this.sendText(msg.chat.id, lines.join('\n'), msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {});
       return;
