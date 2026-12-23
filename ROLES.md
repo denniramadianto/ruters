@@ -20,3 +20,15 @@ Catatan:
   memberi izin atas nama pemilik Muse lain.
 - Tiap Muse tetap milik pemiliknya: memori pribadi, kredensial, dan
   gerbang persetujuan pemilik tidak berpindah ke tim.
+
+## Koordinator cadangan (wakil)
+
+Karena mesin Muse bisa restart/tidur, RUTERS punya dua koordinator:
+koordinator utama dan wakil (mis. @muse1 utama, @muse2 wakil).
+Keduanya dipercaya penuh dan boleh membuat topik/membagi tugas.
+Hanya satu pemimpin aktif pada satu waktu: admin menetapkan pemimpin
+dengan `/ambil-alih @usernamebot` di grup (epoch naik tiap perpindahan),
+dan `/pemimpin@<bot>` menunjukkan pemimpin tercatat. Koordinator lama
+yang baru bangun wajib tunduk pada epoch tertinggi agar tidak terjadi
+dua pemimpin membagi tugas yang sama. Wakil perlu admin grup dengan
+izin kelola topik agar bisa membuat topik saat mengambil alih.

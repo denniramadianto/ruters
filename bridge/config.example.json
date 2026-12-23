@@ -39,5 +39,9 @@
     "muse4"
   ],
   "accountRegion": "",
-  "videoCreation": null
+  "videoCreation": null,
+  "coordinators": [
+    "muse1debot",
+    "muse2debot"
+  ]
 }

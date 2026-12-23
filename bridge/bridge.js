@@ -17,7 +17,7 @@ const zlib = require('zlib');
 const { execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
-const COMMANDS = ['tugas', 'ack', 'lapor', 'selesai', 'terhambat', 'file', 'file-part', 'skill', 'status', 'stop', 'start', 'token', 'topik', 'tutup-topik', 'buka-topik', 'hapus-topik'];
+const COMMANDS = ['tugas', 'ack', 'lapor', 'selesai', 'terhambat', 'file', 'file-part', 'skill', 'status', 'stop', 'start', 'token', 'topik', 'tutup-topik', 'buka-topik', 'hapus-topik', 'ambil-alih', 'pemimpin'];
 const PART_SIZE = 19 * 1024 * 1024; // < Telegram bot download limit (20 MB)
 const MAX_DOWNLOAD = 20 * 1024 * 1024;
 const MAX_UPLOAD = 50 * 1024 * 1024;
@@ -601,7 +601,7 @@ class Bridge {
       await this.sendText(msg.chat.id, `/terhambat ${parsed.taskId || '-'} kedalaman delegasi ${parsed.depth} melebihi batas ${this.cfg.maxDelegationDepth}, tugas tidak diteruskan (anti-loop).`);
       return;
     }
-    if (['topik', 'tutup-topik', 'buka-topik', 'hapus-topik'].includes(parsed.command)) {
+    if (['topik', 'tutup-topik', 'buka-topik', 'hapus-topik', 'ambil-alih', 'pemimpin'].includes(parsed.command)) {
       // Forum topics: one topic per project, General stays the control room.
       // Creating/closing topics needs this bot to be group admin with
       // "manage topics" permission; Telegram errors are reported, not hidden.
@@ -645,6 +645,23 @@ class Bridge {
       } catch (err) {
         await this.sendText(msg.chat.id, `/terhambat ${taskId} topik gagal: ${redact(err.message, [this.cfg.botToken])}. Pastikan grup sudah mengaktifkan Topik dan @${this.cfg.botUsername} admin dengan izin kelola topik.`, threadExtra);
       }
+      return;
+    }
+    if (parsed.command === 'ambil-alih' || parsed.command === 'pemimpin') {
+      const extra = msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {};
+      if (parsed.command === 'pemimpin') {
+        await this.sendText(msg.chat.id, `Pemimpin RUTERS tercatat di @${this.cfg.botUsername}: ${this.state.leader ? '@' + this.state.leader.bot + ' (sejak ' + this.state.leader.since + ', epoch ' + this.state.leader.epoch + ')' : 'belum tercatat'}`, extra);
+        return;
+      }
+      // Takeover: admin only, announced in group, epoch increments so an
+      // old leader returning later knows it must step down (anti split-brain).
+      if (!this.isAdmin(msg.from.id)) return;
+      const target = (parsed.rest.match(/@([A-Za-z0-9_]+)/) || [])[1];
+      if (!target) { await this.sendText(msg.chat.id, 'Format: /ambil-alih @usernamebot', extra); return; }
+      const epoch = (this.state.leader?.epoch || 0) + 1;
+      this.state.leader = { bot: target.toLowerCase(), since: nowIso(), epoch, by: msg.from.username || msg.from.id };
+      this.saveState();
+      await this.sendText(msg.chat.id, `👑 Kepemimpinan RUTERS berpindah ke @${target} (epoch ${epoch}, ditetapkan admin). Koordinator lama yang baru bangun wajib tunduk pada epoch tertinggi.`, extra);
       return;
     }
     if (parsed.command === 'stop') {
@@ -704,7 +721,7 @@ class Bridge {
         quote: msg.quote && msg.quote.text ? String(msg.quote.text).slice(0, 500) : null,
       } : null,
       authority: this.isAdmin(msg.from.id) ? 'admin'
-        : (String(msg.from.username || '').toLowerCase() === String(this.cfg.coordinatorBot || 'muse1').toLowerCase().replace(/^@/, '') ? 'coordinator' : 'peer-bot'),
+        : ((this.cfg.coordinators || [this.cfg.coordinatorBot || 'muse1']).map((b) => String(b).toLowerCase().replace(/^@/, '')).includes(String(msg.from.username || '').toLowerCase()) ? 'coordinator' : 'peer-bot'),
     };
     if (parsed.taskId) this.setTask(parsed.taskId, { status: parsed.command || 'received', from: msg.from.username || msg.from.id });
 

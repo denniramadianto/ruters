@@ -19,6 +19,8 @@ const commands = [
   { command: 'tutup_topik', description: 'Tutup topik proyek selesai: /tutup_topik T-002' },
   { command: 'buka_topik', description: 'Buka lagi topik proyek: /buka_topik T-002' },
   { command: 'hapus_topik', description: 'Hapus permanen topik + isinya: /hapus_topik T-002' },
+  { command: 'ambil_alih', description: 'Tetapkan pemimpin RUTERS: /ambil_alih @bot (admin)' },
+  { command: 'pemimpin', description: 'Siapa pemimpin RUTERS saat ini' },
   { command: 'tugas', description: 'Beri tugas: /tugas T-002 isi tugas' },
   { command: 'stop', description: 'Berhenti/ jalan lagi menerima tugas (admin)' },
   { command: 'start', description: 'Mulai / pairing bot ini' },
