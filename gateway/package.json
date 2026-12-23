@@ -1,0 +1,11 @@
+{
+  "name": "ruters-gateway",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "migrate": "wrangler d1 migrations apply ruters --remote"
+  },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}

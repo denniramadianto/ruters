@@ -1,11 +1,12 @@
-# Secrets — never commit
+# Rahasia dan konfigurasi lokal — jangan pernah ter-commit
 config.local.json
+gateway/wrangler.jsonc
+.dev.vars
 .env
-*.token
+*.pem
+*.key
 
-# Runtime state (persistent on each Muse machine, not in repo)
-state/*
-!state/.gitkeep
+# Runtime worker: tugas, balasan, lampiran, karantina, state
 inbox/*
 !inbox/.gitkeep
 outbox/*
@@ -14,8 +15,9 @@ inbox-files/*
 !inbox-files/.gitkeep
 quarantine/*
 !quarantine/.gitkeep
+state/*
+!state/.gitkeep
 
-# Junk
+# Aset lokal (foto profil bot/grup) dan dependensi
+assets/
 node_modules/
-*.log
-.DS_Store

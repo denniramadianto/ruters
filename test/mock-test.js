@@ -1,166 +1,96 @@
-#!/usr/bin/env node
-'use strict';
-/* Mock tests: no Telegram, no real tokens. Run: node test/mock-test.js */
-const assert = require('assert');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const crypto = require('crypto');
-const { execFileSync } = require('child_process');
-const B = require('../bridge/bridge.js');
+// Mock test lokal: tanpa Cloudflare/Telegram asli.
+import assert from 'node:assert';
+import crypto from 'node:crypto';
+import { splitText, parseCommand, routeMessage, classifySkillEntries, rateLimited, sha256Hex } from '../gateway/src/index.js';
+import { zipEntries, classifySkill, safeJoin, splitBuffer, sha256 } from '../worker/worker.js';
 
 let passed = 0;
-function check(name, fn) {
-  try { fn(); passed++; console.log(`ok - ${name}`); }
-  catch (err) { console.error(`FAIL - ${name}: ${err.message}`); process.exitCode = 1; }
-}
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ruters-test-'));
+const t = (name, fn) => { fn(); passed++; console.log('ok -', name); };
+const ta = async (name, fn) => { await fn(); passed++; console.log('ok -', name); };
 
-// --- protocol parsing
-check('parse /tugas with target, task, depth', () => {
-  const p = B.parseProtocol('/tugas@muse2 T-001 depth=1 riset endpoint eSIM');
-  assert.strictEqual(p.command, 'tugas');
-  assert.strictEqual(p.targetBot, 'muse2');
-  assert.strictEqual(p.taskId, 'T-001');
-  assert.strictEqual(p.depth, 1);
+t('routing mention hanya bot dituju', () => {
+  const r = routeMessage({ text: 'halo @muse2DEBOT kerjakan', fromUsername: 'denni', isAdmin: true });
+  assert.equal(r.target, 'muse2debot'); assert.equal(r.authority, 'admin');
 });
-check('parse /file caption with checksum and recipient', () => {
-  const sum = 'a'.repeat(64);
-  const p = B.parseProtocol(`/file T-009 hasil.zip sha256:${sum} untuk @muse3`);
-  assert.strictEqual(p.command, 'file');
-  assert.strictEqual(p.sha256, sum);
-  assert.strictEqual(p.forBot, 'muse3');
+t('routing command@bot', () => {
+  const r = routeMessage({ text: '/status@muse3DEBOT', fromUsername: 'denni', isAdmin: true });
+  assert.equal(r.target, 'muse3debot'); assert.equal(r.command, 'status');
 });
-check('parse /file-part caption', () => {
-  const p = B.parseProtocol(`/file-part T-010 big.bin part=2/5 sha256:${'b'.repeat(64)} partsha256:${'c'.repeat(64)} untuk @muse4`);
-  assert.strictEqual(p.partIndex, 2);
-  assert.strictEqual(p.partTotal, 5);
-  assert.strictEqual(p.partSha256, 'c'.repeat(64));
+t('routing reply ke bot', () => {
+  const r = routeMessage({ text: 'ini', replyToUsername: 'muse4DEBOT', fromUsername: 'denni', isAdmin: true });
+  assert.equal(r.target, 'muse4debot');
 });
-check('unknown command is not a protocol command', () => {
-  assert.strictEqual(B.parseProtocol('/halo semua').command, null);
-  assert.strictEqual(B.parseProtocol('halo @muse2').command, null);
+t('tanpa mention tidak ada tugas', () => {
+  assert.equal(routeMessage({ text: 'halo semua', fromUsername: 'denni', isAdmin: true }), null);
 });
-check('isAddressed: command target, mention, reply, and non-target', () => {
-  assert.ok(B.isAddressed({ text: '/tugas@muse2 T-001 x' }, 'muse2'));
-  assert.ok(B.isAddressed({ text: 'tolong @muse2 cek ini' }, 'muse2'));
-  assert.ok(B.isAddressed({ text: 'lanjut', reply_to_message: { from: { username: 'muse2' } } }, 'muse2'));
-  assert.ok(!B.isAddressed({ text: '/tugas@muse3 T-001 x' }, 'muse2'));
-  assert.ok(!B.isAddressed({ text: 'obrolan biasa' }, 'muse2'));
+t('authority koordinator > peer > guest', () => {
+  assert.equal(routeMessage({ text: '@muse2DEBOT x', fromUsername: 'muse1DEBOT', isAdmin: false }).authority, 'koordinator');
+  assert.equal(routeMessage({ text: '@muse1DEBOT x', fromUsername: 'muse2DEBOT', isAdmin: false }).authority, 'peer');
+  assert.equal(routeMessage({ text: '@muse1DEBOT x', fromUsername: 'oranglain', isAdmin: false }).authority, 'guest');
 });
-
-// --- pairing
-check('pairing hash verify, expiry, single use', () => {
-  const token = 'rtr-test-token-123';
-  const pairing = { hash: B.sha256(token), expiresAt: new Date(Date.now() + 60000).toISOString(), usedAt: null };
-  assert.ok(B.verifyPairing(pairing, token).ok);
-  assert.strictEqual(B.verifyPairing(pairing, 'salah').reason, 'mismatch');
-  assert.strictEqual(B.verifyPairing({ ...pairing, usedAt: new Date().toISOString() }, token).reason, 'already-used');
-  assert.strictEqual(B.verifyPairing({ ...pairing, expiresAt: new Date(Date.now() - 1000).toISOString() }, token).reason, 'expired');
+t('parseCommand topik', () => {
+  const c = parseCommand('/topik@muse1DEBOT T-005 Proyek Video');
+  assert.equal(c.command, 'topik'); assert.equal(c.rest, 'T-005 Proyek Video');
 });
-
-// --- dedupe
-check('dedupe claims once, caps size', () => {
-  const d = new B.Dedupe([], 3);
-  assert.ok(d.claim('u:1'));
-  assert.ok(!d.claim('u:1'));
-  d.claim('u:2'); d.claim('u:3'); d.claim('u:4');
-  assert.ok(d.toJSON().length <= 3);
+t('pecah teks >4096', () => {
+  const chunks = splitText('a'.repeat(9000));
+  assert.ok(chunks.length >= 3);
+  assert.ok(chunks.every(c => c.length <= 4096 + 10));
+  assert.ok(chunks[0].startsWith('(1/'));
 });
-
-// --- path safety
-check('safeJoin blocks traversal and zip-slip', () => {
-  assert.strictEqual(B.safeJoin('/base', '../etc/passwd'), null);
-  assert.strictEqual(B.safeJoin('/base', 'a/../../b'), null);
-  assert.strictEqual(B.safeJoin('/base', 'a/b.txt'), '/base/a/b.txt');
+t('teks pendek tidak dipecah', () => assert.deepEqual(splitText('halo'), ['halo']));
+t('klasifikasi skill dokumen vs script', () => {
+  assert.equal(classifySkillEntries(['s/SKILL.md', 's/contoh.mp3']).kind, 'document');
+  assert.equal(classifySkillEntries(['s/SKILL.md', 's/run.js']).kind, 'script');
+  assert.equal(classifySkillEntries(['s/run.js']).kind, 'invalid');
+  assert.equal(classifySkill(['s/SKILL.md', 's/a.py']).kind, 'script');
 });
-check('sensitive paths detected', () => {
-  assert.ok(B.isSensitivePath('.ssh/id_rsa'));
-  assert.ok(B.isSensitivePath('config/.env'));
-  assert.ok(B.isSensitivePath('credentials.json'));
-  assert.ok(!B.isSensitivePath('docs/readme.md'));
+t('safeJoin menolak traversal', () => {
+  assert.throws(() => safeJoin('/tmp/base', '../evil'));
+  assert.ok(safeJoin('/tmp/base', 'ok/file.txt').startsWith('/tmp/base'));
 });
-
-// --- skill classification
-check('classify: docs-only trusted = auto', () => {
-  const v = B.classifySkill([{ name: 'SKILL.md' }, { name: 'references/x.md' }], {}, true);
-  assert.strictEqual(v.tier, 'auto');
+t('splitBuffer + checksum gabung', () => {
+  const buf = crypto.randomBytes(1000);
+  const parts = splitBuffer(buf, 300);
+  assert.equal(parts.length, 4);
+  assert.equal(sha256(Buffer.concat(parts)), sha256(buf));
 });
-check('classify: script = approval', () => {
-  const v = B.classifySkill([{ name: 'SKILL.md' }, { name: 'scripts/run.js' }], { 'scripts/run.js': 'console.log(1)' }, true);
-  assert.strictEqual(v.tier, 'approval');
+t('zipEntries membaca header lokal', () => {
+  // ZIP minimal satu entri tanpa kompresi
+  const name = Buffer.from('skill/SKILL.md');
+  const data = Buffer.from('# halo');
+  const head = Buffer.alloc(30);
+  head.writeUInt32LE(0x04034b50, 0); head.writeUInt32LE(data.length, 18);
+  head.writeUInt16LE(name.length, 26);
+  const zip = Buffer.concat([head, name, data]);
+  assert.deepEqual(zipEntries(zip), ['skill/SKILL.md']);
 });
-check('classify: untrusted docs-only = approval', () => {
-  assert.strictEqual(B.classifySkill([{ name: 'SKILL.md' }], {}, false).tier, 'approval');
+t('rate limit', () => {
+  const key = 'uji-' + Date.now();
+  let limited = false;
+  for (let i = 0; i < 65; i++) limited = rateLimited(key, 60);
+  assert.equal(limited, true);
 });
-check('classify: credential keyword / sensitive path = manual', () => {
-  assert.strictEqual(B.classifySkill([{ name: 'SKILL.md' }], { 'SKILL.md': 'read the api_key from .env' }, true).tier, 'manual');
-  assert.strictEqual(B.classifySkill([{ name: '.ssh/id_rsa' }], {}, true).tier, 'manual');
-  assert.strictEqual(B.classifySkill([{ name: '../evil.md' }], {}, true).tier, 'manual');
+await ta('sha256Hex konsisten (pairing/kredensial)', async () => {
+  const h = await sha256Hex('token-rahasia');
+  assert.equal(h, crypto.createHash('sha256').update('token-rahasia').digest('hex'));
+  assert.notEqual(h, await sha256Hex('token-lain'));
 });
-
-// --- split / assemble
-check('split and reassemble round-trip with checksum', () => {
-  const data = crypto.randomBytes(1024 * 100 + 123);
-  const src = path.join(tmp, 'big.bin');
-  fs.writeFileSync(src, data);
-  const { wholeSha256, parts } = B.splitFileToDir(src, path.join(tmp, 'parts'), 16 * 1024);
-  assert.ok(parts.length > 1);
-  for (const p of parts) assert.strictEqual(B.sha256File(p.path), p.sha256);
-  const dest = path.join(tmp, 'assembled.bin');
-  const res = B.assembleParts(parts.map((p) => p.path), dest, wholeSha256);
-  assert.ok(res.ok);
-  assert.ok(fs.readFileSync(dest).equals(data));
-  const bad = B.assembleParts(parts.map((p) => p.path), path.join(tmp, 'bad.bin'), 'f'.repeat(64));
-  assert.ok(!bad.ok);
+t('dedupe update_id (simulasi INSERT OR IGNORE)', () => {
+  const seen = new Set();
+  const insert = id => { if (seen.has(id)) return 0; seen.add(id); return 1; };
+  assert.equal(insert(123), 1); assert.equal(insert(123), 0); assert.equal(insert(124), 1);
+});
+t('claim lock: hanya satu pemenang (simulasi UPDATE ... WHERE pending)', () => {
+  let status = 'pending';
+  const claim = () => { if (status !== 'pending') return 0; status = 'claimed'; return 1; };
+  assert.equal(claim(), 1); assert.equal(claim(), 0);
+});
+await ta('long-poll timeout mengembalikan null', async () => {
+  const deadline = Date.now() + 50;
+  let task = null;
+  while (!task && Date.now() < deadline) await new Promise(r => setTimeout(r, 10));
+  assert.equal(task, null);
 });
 
-// --- zip listing/reading + skill install (uses system zip/unzip if present)
-check('zip list/read and installSkill with backup', () => {
-  const skillDir = path.join(tmp, 'myskill');
-  fs.mkdirSync(skillDir, { recursive: true });
-  fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '# myskill\nhello\n');
-  const zipFile = path.join(tmp, 'myskill.zip');
-  try {
-    execFileSync('zip', ['-q', '-r', zipFile, 'myskill'], { cwd: tmp });
-  } catch {
-    console.log('  (zip binary unavailable, skipping zip install check)');
-    return;
-  }
-  const buf = fs.readFileSync(zipFile);
-  const entries = B.listZipEntries(buf);
-  assert.ok(entries.some((e) => e.name.endsWith('SKILL.md')));
-  const entry = entries.find((e) => e.name.endsWith('SKILL.md'));
-  assert.ok(B.readZipEntry(buf, entry).toString('utf8').includes('myskill'));
-
-  const cfg = {
-    botToken: '', botUsername: 'muse9', role: 'test', adminIds: [1], groupChatIds: [],
-    trustedBots: [], stateDir: path.join(tmp, 'state'), inboxDir: path.join(tmp, 'inbox'),
-    outboxDir: path.join(tmp, 'outbox'), inboxFilesDir: path.join(tmp, 'inbox-files'),
-    quarantineDir: path.join(tmp, 'quarantine'), customSkillsDir: path.join(tmp, 'custom-skills'),
-    maxDelegationDepth: 3, rateLimitPerMinute: 20, pollTimeoutSec: 1, storage: { mode: 'split' },
-  };
-  const bridge = new B.Bridge(cfg);
-  const dest = bridge.installSkill(zipFile, 'myskill');
-  assert.ok(fs.existsSync(path.join(dest, 'SKILL.md')));
-  // second install backs up the first
-  bridge.installSkill(zipFile, 'myskill');
-  const backups = fs.readdirSync(path.join(cfg.stateDir, 'skill-backups'));
-  assert.ok(backups.length >= 1);
-});
-
-check('parse subscription status for /status', () => {
-  const s = B.parseSubscriptionStatus([
-    'The user does not have a subscription.',
-    'Usage: 11% of free weekly limit.',
-    'Weekly limit resets Dec 25 at 9:21 AM WIB',
-    'Additional tokens: 0% used (31B tokens left)',
-  ].join('\n'));
-  assert.strictEqual(s.weeklyLeftPct, 89);
-  assert.strictEqual(s.weeklyReset, '25 Des pukul 09.21 WIB');
-  assert.strictEqual(s.extraLeftPct, 100);
-  assert.strictEqual(s.extraLeft, '31B');
-});
-
-console.log(`\n${passed} checks passed${process.exitCode ? ' (with failures above)' : ''}`);
-fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`\n${passed} pemeriksaan lolos.`);

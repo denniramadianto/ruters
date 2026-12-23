@@ -1,0 +1,16 @@
+{
+  // Salin file ini menjadi wrangler.jsonc lalu isi ketiga placeholder.
+  // wrangler.jsonc berisi ID asli dan tidak ter-commit (.gitignore).
+  "name": "ruters-gateway",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    { "binding": "DB", "database_name": "ruters", "database_id": "ISI_ID_D1_DARI_DASHBOARD" }
+  ],
+  "vars": {
+    // ID Telegram admin, boleh beberapa dipisah koma
+    "ADMIN_IDS": "ISI_TELEGRAM_ID_ADMIN",
+    // ID grup Telegram RUTERS, boleh beberapa dipisah koma
+    "GROUP_CHAT_IDS": "ISI_ID_GRUP_RUTERS"
+  }
+}

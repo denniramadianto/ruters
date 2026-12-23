@@ -1,0 +1,11 @@
+{
+  "accountRegion": "Indonesia (Asia/Jakarta)",
+  "botUsername": "muse1DEBOT",
+  "customSkillsDir": "~/workspace/custom-skills",
+  "gatewayUrl": "https://ruters-gateway.<subdomain>.workers.dev",
+  "role": "koordinator",
+  "timezone": "Asia/Jakarta",
+  "videoCreation": null,
+  "videoNote": "Belum diuji",
+  "workerKey": "kunci-rahasia-pekerja-ini"
+}
